@@ -1,0 +1,57 @@
+import type { NextAuthOptions, Session } from "next-auth"
+import CredentialsProvider from "next-auth/providers/credentials"
+import { prisma } from "./prisma"
+import bcrypt from "bcryptjs"
+
+export const authOptions: NextAuthOptions = {
+    providers: [
+        CredentialsProvider({
+            name: "Credentials",
+            credentials: {
+                email: { label: "Email", type: "email" },
+                password: { label: "Password", type: "password" }
+            },
+            async authorize(credentials) {
+                if (!credentials?.email || !credentials?.password) return null
+
+                const user = await prisma.user.findUnique({
+                    where: { email: credentials.email }
+                })
+
+                if (!user) return null
+
+                const isValid = await bcrypt.compare(credentials.password, user.password)
+
+                if (!isValid) return null
+
+                if (user.role !== "ADMIN") return null
+
+                return { id: user.id, email: user.email, name: user.name, role: user.role }
+            }
+        })
+    ],
+    session: {
+        strategy: "jwt"
+    },
+    pages: {
+        signIn: "/admin"
+    },
+    callbacks: {
+        async session({ session, token }) {
+            if (session.user && token.role) {
+                session.user.role = token.role
+            }
+            return session
+        },
+        async jwt({ token, user }) {
+            if (user && typeof user === "object" && "role" in user) {
+                token.role = (user as { role?: "ADMIN" | "USER" }).role
+            }
+            return token
+        }
+    }
+}
+
+export function isAdminSession(session: Session | null) {
+    return session?.user?.role === "ADMIN"
+}
